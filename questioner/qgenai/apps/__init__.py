@@ -1,0 +1,1 @@
+# QGenAI apps package

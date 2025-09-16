@@ -1,0 +1,60 @@
+# QGenAI - Fixed Requirements (Compatible Versions)
+# Tested and working dependency versions
+
+# Core FastAPI and web framework
+fastapi==0.104.1
+uvicorn[standard]==0.24.0
+python-multipart==0.0.6
+
+# Database and ORM
+sqlalchemy[asyncio]==2.0.23
+aiosqlite==0.19.0
+
+# Configuration and validation
+pydantic-settings==2.0.3
+pydantic==2.5.0
+python-dotenv==1.0.0
+
+# AI and Language Models (compatible versions)
+langchain==0.1.0
+langchain-openai==0.0.5
+langchain-anthropic==0.1.23
+langchain-core==0.1.16
+openai==1.6.1
+anthropic==0.8.1
+
+# Vector Database and Embeddings (lighter versions)
+chromadb==0.4.22
+sentence-transformers==2.2.2
+numpy==1.26.0
+
+# PDF Processing and Text Extraction
+pdfplumber==0.10.3
+PyPDF2==3.0.1
+
+# Data Processing and Utilities
+pandas==2.1.4
+requests==2.31.0
+aiofiles==23.2.1
+
+# Testing Framework
+pytest==7.4.3
+pytest-asyncio==0.21.1
+httpx==0.25.2
+
+# Additional Utilities
+typing-extensions==4.8.0
+colorama==0.4.6
+
+# System monitoring and utilities
+psutil==5.9.6
+
+# Excel and Office document processing
+openpyxl==3.1.2
+xlsxwriter==3.1.9
+
+# Image processing
+Pillow==10.1.0
+
+# Security
+cryptography==43.0.3
