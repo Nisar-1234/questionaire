@@ -32,12 +32,8 @@ router = APIRouter(
 
 @router.post("/generate", response_model=QuestionGenerationResponse)
 async def generate_questions(
-    chapter_id: int = Form(..., description="Chapter ID to generate questions for", ge=1),
-    taxonomy_level: TaxonomyLevel = Form(
-        TaxonomyLevel.UNDERSTAND,
-        description="Bloom's taxonomy level for questions"
-    ),
-    num_questions: int = Form(
+    file_id: int = Form(..., description="File ID to generate questions for", ge=1),
+    no_of_questions: int = Form(
         5,
         description="Number of questions to generate",
         ge=1,
@@ -47,26 +43,35 @@ async def generate_questions(
         QuestionType.MULTIPLE_CHOICE,
         description="Type of questions to generate"
     ),
+    difficulty_level: str = Form(
+        "medium",
+        description="Difficulty level (easy, medium, hard)"
+    ),
+    blooms_taxonomy: TaxonomyLevel = Form(
+        TaxonomyLevel.UNDERSTAND,
+        description="Bloom's taxonomy level for questions"
+    ),
     db: AsyncSession = Depends(get_db_session)
 ) -> QuestionGenerationResponse:
     """
-    Generate educational questions for a specific chapter.
+    Generate educational questions for a specific file.
 
     This endpoint generates questions using AI models based on content
-    retrieved from the vectorstore for the specified chapter.
+    retrieved from the vectorstore for the specified file.
 
     **Form Parameters:**
-    - **chapter_id**: ID of the chapter to generate questions for (required)
-    - **taxonomy_level**: Bloom's taxonomy level (default: understand)
-    - **num_questions**: Number of questions to generate (1-20, default: 5)
+    - **file_id**: ID of the file to generate questions for (required)
+    - **no_of_questions**: Number of questions to generate (1-20, default: 5)
     - **question_type**: Type of questions (default: multiple_choice)
+    - **difficulty_level**: Difficulty level - easy, medium, hard (default: medium)
+    - **blooms_taxonomy**: Bloom's taxonomy level (default: understand)
 
     **Response:**
     - Complete question generation response with file path and metadata
     - Questions are saved to: `upload/artifacts/{board}/{grade}/{subject}/{chapter}/questions.json`
 
     **Process:**
-    1. Retrieves chapter content from vectorstore
+    1. Retrieves file content from vectorstore
     2. Generates questions using AI models (OpenAI/Anthropic)
     3. Saves questions to structured JSON file
     4. Returns comprehensive response with generation metadata
@@ -75,11 +80,11 @@ async def generate_questions(
     ```bash
     curl -X POST "http://localhost:8000/api/v1/questions/generate" \\
          -H "Content-Type: application/x-www-form-urlencoded" \\
-         -d "chapter_id=1&taxonomy_level=understand&num_questions=10&question_type=multiple_choice"
+         -d "file_id=1&no_of_questions=10&question_type=multiple_choice&difficulty_level=medium&blooms_taxonomy=understand"
     ```
 
     **Error Handling:**
-    - 404: Chapter not found or no content in vectorstore
+    - 404: File not found or no content in vectorstore
     - 422: Invalid input parameters
     - 500: AI model errors or file system issues
     - 503: No AI models available
@@ -90,10 +95,11 @@ async def generate_questions(
 
         # Generate questions
         response = await service.generate_questions(
-            chapter_id=chapter_id,
-            taxonomy_level=taxonomy_level,
-            num_questions=num_questions,
+            file_id=file_id,
+            taxonomy_level=blooms_taxonomy,
+            num_questions=no_of_questions,
             question_type=question_type,
+            difficulty_level=difficulty_level,
             db=db
         )
 

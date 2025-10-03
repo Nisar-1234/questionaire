@@ -28,11 +28,10 @@ file_service = FileService()
 
 @router.post("/upload", response_model=FileUploadResponse)
 async def upload_file(
-    file: UploadFile = File(..., description="PDF file to upload"),
     grade: int = Form(..., description="Grade level (e.g., 10, 12)", ge=1, le=12),
     subject: str = Form(..., description="Subject name (e.g., Physics, Mathematics)"),
     chapter: str = Form(..., description="Chapter name (e.g., Wave Optics)"),
-    board: str = Form(default="CBSE", description="Educational board (default: CBSE)"),
+    upload_chapter: UploadFile = File(..., description="PDF file to upload"),
     db: AsyncSession = Depends(get_db)
 ) -> FileUploadResponse:
     """
@@ -61,16 +60,15 @@ async def upload_file(
     **Example Usage:**
     ```bash
     curl -X POST "http://localhost:8001/api/v1/files/upload" \
-         -F "file=@physics_chapter_1.pdf" \
          -F "grade=12" \
          -F "subject=Physics" \
          -F "chapter=Wave Optics" \
-         -F "board=CBSE"
+         -F "upload_chapter=@physics_chapter_1.pdf"
     ```
     """
     try:
         # Validate inputs
-        if not file.filename:
+        if not upload_chapter.filename:
             raise HTTPException(status_code=400, detail="No file uploaded")
 
         if not subject.strip():
@@ -81,11 +79,11 @@ async def upload_file(
 
         # Upload file using service
         result = await file_service.upload_file(
-            file=file,
+            file=upload_chapter,
             grade=grade,
             subject=subject.strip(),
             chapter=chapter.strip(),
-            board=board.strip(),
+            board="CBSE",  # Default board
             db=db
         )
 

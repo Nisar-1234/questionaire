@@ -250,54 +250,37 @@ async def root():
 
 @app.post("/upload", response_model=DocumentResponse)
 async def upload_pdf(
-    file: UploadFile = File(...),
-    subject: Optional[SubjectEnum] = Form(None, description="Subject area (optional)"),
-    grade_level: Optional[GradeLevelEnum] = Form(None, description="Grade level (optional)"),
-    educational_board: Optional[EducationalBoardEnum] = Form(None, description="Educational board (optional)"),
-    chapter_name: Optional[str] = Form(None, description="Chapter name (optional)"),
-    document_type: Optional[DocumentTypeEnum] = Form(None, description="Document type (optional)"),
-    book_name: Optional[str] = Form(None, description="Book/Textbook name (optional)"),
-    author: Optional[str] = Form(None, description="Author name (optional)"),
-    description: Optional[str] = Form(None, description="Document description (optional)")
+    grade: GradeLevelEnum = Form(..., description="Grade level"),
+    subject: SubjectEnum = Form(..., description="Subject area"),
+    chapter: str = Form(..., description="Chapter name"),
+    upload_chapter: UploadFile = File(..., description="PDF file to upload")
 ):
     """
-    Upload PDF and extract text automatically with optional metadata.
+    Upload PDF and extract text automatically.
 
-    **File Upload:**
-    - **file**: PDF file to upload (required, max 10MB)
-
-    **Optional Metadata Fields:**
+    **Required Fields:**
+    - **grade**: Grade level (dropdown: Grade 1-12, Undergraduate, Graduate)
     - **subject**: Subject area (dropdown: General, Mathematics, Physics, etc.)
-    - **grade_level**: Grade level (dropdown: Grade 1-12, Undergraduate, Graduate)
-    - **educational_board**: Educational board (dropdown: CBSE, ICSE, State Board, etc.)
-    - **chapter_name**: Chapter or section name (free text)
-    - **document_type**: Type of document (dropdown: Textbook, Worksheet, Notes, etc.)
-    - **book_name**: Name of the book or textbook (free text)
-    - **author**: Author or publisher name (free text)
-    - **description**: Brief description of the document (free text)
+    - **chapter**: Chapter name (text input)
+    - **upload_chapter**: PDF file to upload (max 10MB)
 
     **Returns:** Document ID and metadata for question generation.
 
     **Example Usage:**
     ```bash
     curl -X POST "http://localhost:8000/upload" \\
-         -F "file=@document.pdf" \\
+         -F "grade=Grade 10" \\
          -F "subject=Physics" \\
-         -F "grade_level=Grade 10" \\
-         -F "educational_board=CBSE" \\
-         -F "chapter_name=Light and Reflection" \\
-         -F "document_type=Textbook" \\
-         -F "book_name=NCERT Physics Class 10" \\
-         -F "author=NCERT" \\
-         -F "description=Chapter on optics and light phenomena"
+         -F "chapter=Light and Reflection" \\
+         -F "upload_chapter=@document.pdf"
     ```
     """
 
     # Validate PDF file
-    if not file.filename.lower().endswith('.pdf'):
+    if not upload_chapter.filename.lower().endswith('.pdf'):
         raise HTTPException(status_code=400, detail="Only PDF files are supported")
 
-    if file.size and file.size > 10 * 1024 * 1024:  # 10MB limit
+    if upload_chapter.size and upload_chapter.size > 10 * 1024 * 1024:  # 10MB limit
         raise HTTPException(status_code=400, detail="File size too large (max 10MB)")
 
     # Generate document ID and timestamp
@@ -305,16 +288,16 @@ async def upload_pdf(
     timestamp = get_timestamp()
 
     # Create artifact structure
-    artifact_base = create_artifact_structure(file.filename, timestamp)
+    artifact_base = create_artifact_structure(upload_chapter.filename, timestamp)
 
     # Save uploaded file to both upload and artifacts
-    temp_file_path = f"upload/{document_id}_{file.filename}"
-    content = await file.read()
+    temp_file_path = f"upload/{document_id}_{upload_chapter.filename}"
+    content = await upload_chapter.read()
     with open(temp_file_path, "wb") as f:
         f.write(content)
 
     # Save PDF to artifacts
-    artifact_pdf_path = save_pdf_to_artifacts(temp_file_path, artifact_base, file.filename)
+    artifact_pdf_path = save_pdf_to_artifacts(temp_file_path, artifact_base, upload_chapter.filename)
 
     # Extract text from PDF using pdfplumber
     try:
@@ -325,12 +308,12 @@ async def upload_pdf(
         extracted_text = f"Error extracting text from PDF: {str(e)}"
 
     # Save extracted text to artifacts
-    artifact_text_path = save_text_to_artifacts(extracted_text, artifact_base, file.filename)
+    artifact_text_path = save_text_to_artifacts(extracted_text, artifact_base, upload_chapter.filename)
 
-    # Store document metadata (including optional fields)
+    # Store document metadata
     documents[document_id] = {
         "document_id": document_id,
-        "filename": file.filename,
+        "filename": upload_chapter.filename,
         "file_path": temp_file_path,
         "artifact_base": artifact_base,
         "artifact_pdf_path": artifact_pdf_path,
@@ -340,35 +323,83 @@ async def upload_pdf(
         "extracted_text": extracted_text,
         "status": "processed",
         "uploaded_at": datetime.now(),
-        # Optional metadata
-        "subject": subject.value if subject else None,
-        "grade_level": grade_level.value if grade_level else None,
-        "educational_board": educational_board.value if educational_board else None,
-        "chapter_name": chapter_name,
-        "document_type": document_type.value if document_type else None,
-        "book_name": book_name,
-        "author": author,
-        "description": description
+        # Required metadata
+        "subject": subject.value,
+        "grade_level": grade.value,
+        "educational_board": "CBSE",  # Default board
+        "chapter_name": chapter,
+        "document_type": "Textbook",  # Default type
+        "book_name": None,
+        "author": None,
+        "description": None
     }
 
     return DocumentResponse(
         document_id=document_id,
-        filename=file.filename,
+        filename=upload_chapter.filename,
         size=len(content),
         status="processed",
         uploaded_at=datetime.now(),
-        subject=subject.value if subject else None,
-        grade_level=grade_level.value if grade_level else None,
-        educational_board=educational_board.value if educational_board else None,
-        chapter_name=chapter_name,
-        document_type=document_type.value if document_type else None,
-        book_name=book_name,
-        author=author,
-        description=description
+        subject=subject.value,
+        grade_level=grade.value,
+        educational_board="CBSE",
+        chapter_name=chapter,
+        document_type="Textbook",
+        book_name=None,
+        author=None,
+        description=None
     )
 
 def extract_text_from_pdf(file_path: str) -> str:
-    """Extract text from PDF using pdfplumber."""
+    """Extract text from PDF using scientific multi-method extraction with equation support."""
+    try:
+        # Try to import and use scientific extraction service first
+        try:
+            from services.scientific_pdf_extraction_service import get_scientific_extraction_service
+
+            scientific_service = get_scientific_extraction_service()
+            result = scientific_service.extract_text_from_pdf(file_path)
+
+            if result["success"]:
+                print(f"🔬 Scientific extraction: {result['method_used']} (quality: {result['quality_score']:.2f})")
+                print(f"🧪 Chemical formulas: {len(result.get('chemical_formulas', []))}")
+                print(f"🔢 Math expressions: {len(result.get('mathematical_expressions', []))}")
+                print(f"⚛️  Physics equations: {len(result.get('physics_equations', []))}")
+                return result["text"]
+            else:
+                print(f"⚠️  Scientific extraction failed: {result.get('error', 'Unknown error')}")
+                # Fall back to enhanced method
+                return extract_text_from_pdf_enhanced_fallback(file_path)
+
+        except ImportError as e:
+            print(f"⚠️  Scientific extraction not available: {str(e)}")
+            return extract_text_from_pdf_enhanced_fallback(file_path)
+
+    except Exception as e:
+        print(f"❌ Scientific extraction methods failed: {str(e)}")
+        return extract_text_from_pdf_simple(file_path)
+
+def extract_text_from_pdf_enhanced_fallback(file_path: str) -> str:
+    """Enhanced fallback extraction method."""
+    try:
+        from services.enhanced_text_extraction_service import get_enhanced_extraction_service
+
+        enhanced_service = get_enhanced_extraction_service()
+        result = enhanced_service.extract_text_from_pdf(file_path)
+
+        if result["success"]:
+            print(f"📊 Enhanced extraction: {result['method_used']} (quality: {result['quality_score']:.2f})")
+            return result["text"]
+        else:
+            print(f"⚠️  Enhanced extraction failed, falling back to simple method: {result.get('error', 'Unknown error')}")
+            return extract_text_from_pdf_simple(file_path)
+
+    except ImportError:
+        print("⚠️  Enhanced extraction not available, using simple method")
+        return extract_text_from_pdf_simple(file_path)
+
+def extract_text_from_pdf_simple(file_path: str) -> str:
+    """Extract text from PDF using simple pdfplumber method (fallback)."""
     text = ""
     try:
         with pdfplumber.open(file_path) as pdf:
@@ -425,14 +456,23 @@ def generate_ai_questions(text: str, request: GenerationRequest) -> List[Questio
         return generate_mock_questions(text, request)
 
     # Create enhanced prompt for AI
+    # Calculate distribution of question types
+    question_distribution = {}
+    for i in range(request.num_questions):
+        q_type = request.question_types[i % len(request.question_types)]
+        question_distribution[q_type] = question_distribution.get(q_type, 0) + 1
+
+    distribution_text = ", ".join([f"{count} {q_type}" for q_type, count in question_distribution.items()])
+
     prompt = f"""
-Based on the following text, generate {request.num_questions} educational questions.
+Based on the following text, generate EXACTLY {request.num_questions} educational questions.
 
 Text:
 {text[:3000]}...
 
-Requirements:
-- Question types: {', '.join(request.question_types)}
+STRICT Requirements:
+- Generate EXACTLY this distribution: {distribution_text}
+- Question types requested: {', '.join(request.question_types)}
 - Difficulty level: {request.difficulty}
 - Bloom's Taxonomy levels: {', '.join(request.bloom_levels)}
 - Subject area: {request.subject}
@@ -441,6 +481,8 @@ Requirements:
 - Questions should target the specified Bloom's taxonomy levels
 - Provide correct answers and explanations
 - Format as JSON array with fields: question, question_type, correct_answer, explanation, difficulty, marks, bloom_level
+
+CRITICAL: You MUST generate the exact number and types specified above. Do not skip any question types.
 
 Bloom's Taxonomy Guidelines:
 - Remember: Recall facts, basic concepts, answers
@@ -451,27 +493,85 @@ Bloom's Taxonomy Guidelines:
 - Create: Produce new or original work
 
 Question Type Guidelines:
-- MCQ: Multiple choice with 4 options (include options in question)
+- MCQ: Multiple choice with EXACTLY 4 options (A, B, C, D). Include all options in the question text or options field.
 - Short Answer: Brief response questions (1-2 sentences)
 - Long Answer: Detailed explanations (paragraph responses)
 - True/False: Statement verification with reasoning
 - Fill in Blanks: Complete the sentence/concept
 - Numerical: Mathematical problems with calculations
 
+CRITICAL MCQ FORMAT Requirements:
+For MCQ questions, you MUST include exactly 4 options in one of these formats:
+
+Option 1 - Include options in question text:
+"What is photosynthesis? A) Process of respiration B) Process of converting light to energy C) Process of cell division D) Process of digestion"
+
+Option 2 - Include options as separate field:
+{{
+  "question": "What is photosynthesis?",
+  "options": [
+    "A) Process of respiration",
+    "B) Process of converting light to energy",
+    "C) Process of cell division",
+    "D) Process of digestion"
+  ]
+}}
+
 Example format:
 [
   {{
-    "question": "What is the main topic discussed?",
+    "question": "What is the main topic discussed? A) Chemistry concepts B) Physics principles C) Biology processes D) Mathematics formulas",
     "question_type": "MCQ",
-    "correct_answer": "The main topic is...",
-    "explanation": "This is evident from...",
+    "options": ["A) Chemistry concepts", "B) Physics principles", "C) Biology processes", "D) Mathematics formulas"],
+    "correct_answer": "C) Biology processes",
+    "explanation": "This is evident from the content which focuses on biological processes",
     "difficulty": "{request.difficulty}",
     "bloom_level": "Understand",
-    "marks": 2
+    "marks": 1
   }}
 ]
 
-Generate exactly {request.num_questions} questions following the above guidelines:
+SPECIFIC INSTRUCTIONS FOR EACH QUESTION TYPE:
+
+1. MCQ Questions:
+   - MUST include exactly 4 options (A, B, C, D)
+   - Example: "What is acid? A) Sweet substance B) Sour substance C) Bitter substance D) Neutral substance"
+   - Correct answer should be one of the options (e.g., "B) Sour substance")
+
+2. Short Answer Questions:
+   - Should require 1-2 sentence answers
+   - Example: "Explain what happens when acid reacts with metals."
+
+3. Long Answer Questions:
+   - Should require detailed explanations (paragraph)
+   - Example: "Describe the complete process of neutralization with examples."
+
+4. True/False Questions:
+   - Must be clear statements that are definitively true or false
+   - Example: "True or False: Acids turn blue litmus paper red."
+
+5. Fill in Blanks Questions:
+   - Use underscores for blanks: _______
+   - Example: "Acids have a _______ taste and turn blue litmus to _______."
+
+6. Numerical Questions:
+   - Include calculations or numerical problems
+   - Example: "If the pH of a solution is 3, what is the hydrogen ion concentration?"
+
+Generate exactly {request.num_questions} questions with the distribution: {distribution_text}
+
+Output in this JSON format:
+[
+  {{
+    "question": "Question text here",
+    "question_type": "MCQ",
+    "correct_answer": "Answer here",
+    "explanation": "Explanation here",
+    "difficulty": "{request.difficulty}",
+    "bloom_level": "Understand",
+    "marks": 1
+  }}
+]
 """
 
     try:
@@ -504,14 +604,30 @@ Generate exactly {request.num_questions} questions following the above guideline
             questions = []
 
             for i, q_data in enumerate(questions_data[:request.num_questions]):
+                # Determine question type using round-robin distribution for variety
+                q_type = q_data.get("question_type", request.question_types[i % len(request.question_types)])
+
+                # Handle MCQ options formatting
+                question_text = q_data.get("question", f"Generated question {i+1}")
+                if q_type == "MCQ":
+                    # Check if options are provided separately
+                    options = q_data.get("options", [])
+                    if options and len(options) >= 4:
+                        # If options are separate, ensure question includes them
+                        if not any(opt in question_text for opt in ["A)", "B)", "C)", "D)"]):
+                            question_text += f" {' '.join(options[:4])}"
+                    elif not any(opt in question_text for opt in ["A)", "B)", "C)", "D)"]):
+                        # If no options found anywhere, add placeholder options
+                        question_text += " A) Option 1 B) Option 2 C) Option 3 D) Option 4"
+
                 question = QuestionResponse(
                     question_id=f"ai_q_{uuid.uuid4().hex[:8]}",
-                    question=q_data.get("question", f"Generated question {i+1}"),
-                    question_type=q_data.get("question_type", request.question_types[i % len(request.question_types)]),
+                    question=question_text,
+                    question_type=q_type,
                     correct_answer=q_data.get("correct_answer", "Answer not provided"),
                     explanation=q_data.get("explanation", "Explanation not provided"),
                     difficulty=q_data.get("difficulty", request.difficulty),
-                    marks=q_data.get("marks", get_marks_for_question_type(q_data.get("question_type", "MCQ")))
+                    marks=q_data.get("marks", get_marks_for_question_type(q_type))
                 )
                 questions.append(question)
 
@@ -579,15 +695,36 @@ def generate_mock_questions(text: str, request: GenerationRequest) -> List[Quest
 
     for i in range(request.num_questions):
         key_term = key_terms[i % len(key_terms)] if key_terms else "content"
+        q_type = request.question_types[i % len(request.question_types)]
+
+        # Generate question based on type
+        if q_type == "MCQ":
+            question_text = f"What is the main characteristic of {key_term} discussed in the document? A) It is fundamental to the topic B) It is mentioned briefly C) It is not important D) It is complex to understand"
+            correct_answer = "A) It is fundamental to the topic"
+        elif q_type == "True/False":
+            question_text = f"True or False: {key_term} is discussed in the document."
+            correct_answer = "True"
+        elif q_type == "Fill in Blanks":
+            question_text = f"The document discusses _______ in detail."
+            correct_answer = key_term
+        elif q_type == "Short Answer":
+            question_text = f"Briefly explain what {key_term} refers to in the document."
+            correct_answer = f"Based on the document, {key_term} is discussed in the context provided."
+        elif q_type == "Long Answer":
+            question_text = f"Provide a detailed explanation of {key_term} as presented in the document."
+            correct_answer = f"Based on the document, {key_term} is discussed comprehensively in the context provided. This requires detailed analysis of the content."
+        else:  # Numerical or other
+            question_text = f"What can you tell about {key_term} mentioned in the document?"
+            correct_answer = f"Based on the document, {key_term} is discussed in the context provided."
 
         question = QuestionResponse(
             question_id=f"mock_q_{uuid.uuid4().hex[:8]}",
-            question=f"What can you tell about {key_term} mentioned in the document?",
-            question_type=request.question_types[i % len(request.question_types)],
-            correct_answer=f"Based on the document, {key_term} is discussed in the context provided.",
+            question=question_text,
+            question_type=q_type,
+            correct_answer=correct_answer,
             explanation=f"This question relates to {key_term} which appears in the extracted text.",
             difficulty=request.difficulty,
-            marks=2 if "Short" in request.question_types[i % len(request.question_types)] else 1
+            marks=get_marks_for_question_type(q_type)
         )
         questions.append(question)
 
@@ -647,34 +784,22 @@ async def generate_questions_background(job_id: str, document_id: str, request: 
 @app.post("/generate", response_model=GenerationJobResponse)
 async def generate_questions(
     background_tasks: BackgroundTasks,
-    document_id: str = Form(..., description="Document ID from upload"),
-    num_questions: int = Form(10, description="Number of questions to generate", ge=1, le=50),
-    question_type_1: QuestionTypeEnum = Form(QuestionTypeEnum.MCQ, description="Primary question type"),
-    question_type_2: Optional[QuestionTypeEnum] = Form(None, description="Secondary question type (optional)"),
-    question_type_3: Optional[QuestionTypeEnum] = Form(None, description="Third question type (optional)"),
-    difficulty: DifficultyEnum = Form(DifficultyEnum.MEDIUM, description="Difficulty level"),
-    bloom_level_1: BloomLevelEnum = Form(BloomLevelEnum.UNDERSTAND, description="Primary Bloom's taxonomy level"),
-    bloom_level_2: Optional[BloomLevelEnum] = Form(None, description="Secondary Bloom's level (optional)"),
-    bloom_level_3: Optional[BloomLevelEnum] = Form(None, description="Third Bloom's level (optional)"),
-    subject: SubjectEnum = Form(SubjectEnum.GENERAL, description="Subject area"),
-    grade_level: GradeLevelEnum = Form(GradeLevelEnum.GRADE_10, description="Grade level")
+    file_id: str = Form(..., description="File ID from upload"),
+    no_of_questions: int = Form(5, description="Number of questions to generate", ge=1, le=20),
+    question_type: QuestionTypeEnum = Form(QuestionTypeEnum.MCQ, description="Type of questions to generate"),
+    difficulty_level: DifficultyEnum = Form(DifficultyEnum.MEDIUM, description="Difficulty level"),
+    blooms_taxonomy: BloomLevelEnum = Form(BloomLevelEnum.UNDERSTAND, description="Bloom's taxonomy level")
 ):
     """
-    Generate questions from uploaded PDF using dropdown form fields.
+    Generate questions from uploaded PDF.
     Returns job_id to track progress and get results.
 
-    **Form Fields with Dropdown Options:**
-    - **document_id**: Document ID from upload (required)
-    - **num_questions**: Number of questions (1-50, default: 10)
-    - **question_type_1**: Primary question type (required dropdown)
-    - **question_type_2**: Secondary question type (optional dropdown)
-    - **question_type_3**: Third question type (optional dropdown)
-    - **difficulty**: Difficulty level (dropdown: Easy/Medium/Hard)
-    - **bloom_level_1**: Primary Bloom's taxonomy level (required dropdown)
-    - **bloom_level_2**: Secondary Bloom's level (optional dropdown)
-    - **bloom_level_3**: Third Bloom's level (optional dropdown)
-    - **subject**: Subject area (dropdown with 10 options)
-    - **grade_level**: Grade level (dropdown: Grade 1-12, Undergraduate, Graduate)
+    **Required Fields:**
+    - **file_id**: File ID from upload (required)
+    - **no_of_questions**: Number of questions (1-20, default: 5)
+    - **question_type**: Type of questions (dropdown: MCQ, Short Answer, Long Answer, True/False, Fill in Blanks, Numerical)
+    - **difficulty_level**: Difficulty level (dropdown: Easy/Medium/Hard)
+    - **blooms_taxonomy**: Bloom's taxonomy level (dropdown: Remember/Understand/Apply/Analyze/Evaluate/Create)
 
     **Available Question Types:**
     - MCQ: Multiple Choice Questions
@@ -693,33 +818,22 @@ async def generate_questions(
     - Create: Produce new or original work
     """
 
-    # Build question types list from form selections
-    question_types_list = [question_type_1.value]
-    if question_type_2:
-        question_types_list.append(question_type_2.value)
-    if question_type_3:
-        question_types_list.append(question_type_3.value)
-
-    # Build bloom levels list from form selections
-    bloom_levels_list = [bloom_level_1.value]
-    if bloom_level_2:
-        bloom_levels_list.append(bloom_level_2.value)
-    if bloom_level_3:
-        bloom_levels_list.append(bloom_level_3.value)
-
     # Validate document exists
-    if document_id not in documents:
-        raise HTTPException(status_code=404, detail="Document not found")
+    if file_id not in documents:
+        raise HTTPException(status_code=404, detail="File not found")
+
+    # Get document data for subject and grade
+    doc_data = documents[file_id]
 
     # Create request object for processing
     request = GenerationRequest(
-        document_id=document_id,
-        num_questions=num_questions,
-        question_types=question_types_list,
-        difficulty=difficulty.value,
-        bloom_levels=bloom_levels_list,
-        subject=subject.value,
-        grade_level=grade_level.value
+        document_id=file_id,
+        num_questions=no_of_questions,
+        question_types=[question_type.value],
+        difficulty=difficulty_level.value,
+        bloom_levels=[blooms_taxonomy.value],
+        subject=doc_data["subject"],
+        grade_level=doc_data["grade_level"]
     )
 
     # Create generation job
@@ -735,7 +849,7 @@ async def generate_questions(
     }
 
     # Start background generation
-    background_tasks.add_task(generate_questions_background, job_id, document_id, request)
+    background_tasks.add_task(generate_questions_background, job_id, file_id, request)
 
     return GenerationJobResponse(**generation_jobs[job_id])
 
@@ -794,9 +908,18 @@ async def health_check():
         }
     }
 
+# Include the combined workflow endpoint
+try:
+    from combined_workflow_endpoint import router as workflow_router
+    app.include_router(workflow_router, prefix="/api/v1", tags=["Combined Workflow"])
+    print("✅ Combined workflow endpoint loaded")
+except ImportError as e:
+    print(f"⚠️  Combined workflow endpoint not available: {e}")
+
 if __name__ == "__main__":
     import uvicorn
     print("🚀 Starting Simplified QGenAI...")
     print("📝 API Documentation: http://localhost:8000/docs")
     print("🔗 Health check: http://localhost:8000/health")
+    print("🎯 Combined workflow: http://localhost:8000/api/v1/upload-and-generate")
     uvicorn.run(app, host="0.0.0.0", port=8000, log_level="info")
